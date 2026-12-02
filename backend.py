@@ -56,10 +56,12 @@ if not GROQ_API_KEY:
 # ============================================================
 PRIMARY_MODEL = "openai/gpt-oss-120b"
 FALLBACK_MODEL = "openai/gpt-oss-20b"
+TOOL_USE_FALLBACK_MODEL = "llama-3.3-70b-versatile"
 
 def invoke_llm(messages, max_tokens: int = 600, temperature: float = 0.2) -> str:
     """
     Invokes Groq LLM with strict token bounding to prevent TPM (tokens-per-minute) rate limits.
+    Falls back to a text-only-capable model if GPT-OSS attempts an unavailable tool.
     Includes automatic model fallback (120b -> 20b) if a rate limit or 413/429 occurs.
     """
     # Try primary model first
@@ -75,6 +77,14 @@ def invoke_llm(messages, max_tokens: int = 600, temperature: float = 0.2) -> str
             return response.content
         except Exception as e:
             err_str = str(e).lower()
+            if "tool_use_failed" in err_str or "tool choice is none" in err_str:
+                fallback_client = ChatGroq(
+                    model=TOOL_USE_FALLBACK_MODEL,
+                    api_key=GROQ_API_KEY,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                )
+                return fallback_client.invoke(messages).content
             if "rate_limit" in err_str or "tokens" in err_str or "413" in err_str or "429" in err_str:
                 time.sleep(1.5)
                 continue
